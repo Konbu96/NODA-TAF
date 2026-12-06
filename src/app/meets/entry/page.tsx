@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { PbDialog } from "@/components/PbDialog";
@@ -12,12 +11,12 @@ import { isMeetStarted } from "@/lib/derived";
 import { ALL_EVENTS, EVENT_GROUPS, FIELD_EVENTS, heatLaneParts, onlyDigits, ORDER_ONLY_EVENTS, PIT_EVENTS, PITS } from "@/lib/marks";
 import { familyName } from "@/lib/names";
 import { canEditMenu, canEditRecordsOf } from "@/lib/permissions";
-import { saveEntry, saveRecords, type PbUpdate, type RecordInput } from "@/lib/store";
-import type { DbState, HeatLane, Meet, Member } from "@/lib/types";
+import { saveEntry, saveEventTimes, saveRecords, type PbUpdate, type RecordInput } from "@/lib/store";
+import type { DbState, EventTime, HeatLane, Meet, Member } from "@/lib/types";
 
-// 1 人分の大会の画面。出る種目・組とレーン（ピット・試技順）・記録を、ここでまとめて入れる。
-// - 招集・競技開始の時間は種目ごとに「種目の時間」の画面で入れる（ここでは見るだけ）
-// - 記録の欄は大会の当日から出る
+// 1 人分の大会の画面。2 つの使い方がある
+// - ふつう：出る種目・招集と競技開始の時間・組とレーン（ピット・試技順）を入れる（時間はその種目に出る全員に入る）
+// - ?mode=records：記録だけを入れる（大会の当日から）
 
 export default function Page() {
   return (
@@ -31,16 +30,19 @@ function Inner() {
   const params = useSearchParams();
   const id = params.get("id") ?? "";
   const memberParam = params.get("member");
+  const records = params.get("mode") === "records";
   return (
-    <SubShell title="エントリー" back={`/meets/detail?id=${id}`}>
+    <SubShell title={records ? "記録の入力" : "エントリー"} back={`/meets/detail?id=${id}`}>
       {(ctx) => {
         const meet = ctx.db.meets[id];
         if (!meet) return <p className="text-sm text-sub">大会が見つかりません。</p>;
         const target = ctx.db.members[memberParam ?? ctx.me.email];
         if (!target) return <p className="text-sm text-sub">部員が見つかりません。</p>;
-        if (target.email !== ctx.me.email && !canEditMenu(ctx.me) && !canEditRecordsOf(ctx.me, target.email))
-          return <p className="text-sm text-sub">ほかの人のエントリーは直せません。</p>;
-        return <Form key={target.email} {...ctx} meet={meet} target={target} />;
+        if (records) {
+          if (!canEditRecordsOf(ctx.me, target.email)) return <p className="text-sm text-sub">この人の記録は直せません。</p>;
+          if (!isMeetStarted(meet, ctx.today)) return <p className="text-sm text-sub">記録は大会の日から入力できます。</p>;
+        } else if (target.email !== ctx.me.email && !canEditMenu(ctx.me)) return <p className="text-sm text-sub">ほかの人のエントリーは直せません。</p>;
+        return <Form key={target.email} {...ctx} meet={meet} target={target} records={records} />;
       }}
     </SubShell>
   );
@@ -52,15 +54,15 @@ type Spot = { heat: string; lane: string; pit: string; order: string };
 const byEvent = (a: string, b: string) => ALL_EVENTS.indexOf(a) - ALL_EVENTS.indexOf(b);
 const str = (n?: number) => (n ? String(n) : "");
 
-function Form({ db, me, today, meet, target }: { db: DbState; me: Member; today: string; meet: Meet; target: Member }) {
+function Form({ db, me, meet, target, records }: { db: DbState; me: Member; today: string; meet: Meet; target: Member; records: boolean }) {
   const router = useRouter();
   const back = `/meets/detail?id=${meet.id}`;
   const saved = db.entries[meet.id]?.[target.email];
   const existing = Object.values(db.records).filter((r) => r.memberId === target.email && r.meetId === meet.id);
   const self = target.email === me.email;
-  // エントリー（種目・組）を直せるか。記録だけ直せる人もいる
-  const canEntry = self || canEditMenu(me);
-  const showRecords = isMeetStarted(meet, today) && canEditRecordsOf(me, target.email);
+  // 記録の画面か、エントリー（種目・時間・組）の画面か
+  const canEntry = !records;
+  const showRecords = records;
 
   // 記録だけある種目（エントリーなしで記録を入れた）も出す
   const [events, setEvents] = useState<string[]>(() => [...new Set([...(saved?.events ?? []), ...existing.map((r) => r.event)])].sort(byEvent));
@@ -73,6 +75,16 @@ function Form({ db, me, today, meet, target }: { db: DbState; me: Member; today:
     ),
   );
   const [recs, setRecs] = useState<Record<string, RecordInput>>(() => Object.fromEntries(existing.map((r) => [r.event, recordInputOf(r)])));
+  // 種目ごとの時間（その種目に出る全員で同じ）。前の形で 1 人ずつ入れていた時間も読む
+  const [times, setTimes] = useState<Record<string, EventTime>>(() =>
+    Object.fromEntries(
+      ALL_EVENTS.map((ev) => {
+        const t = meet.eventTimes?.[ev];
+        const l = saved?.lanes?.[ev];
+        return [ev, { callTime: t?.callTime ?? l?.callTime ?? "", startTime: t?.startTime ?? l?.startTime ?? "" }];
+      }),
+    ),
+  );
   const [pbs, setPbs] = useState<PbUpdate[] | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -104,6 +116,12 @@ function Form({ db, me, today, meet, target }: { db: DbState; me: Member; today:
         }),
       );
       await saveEntry(meet.id, target.email, events, me.email, lanes);
+      // 時間が変わった種目だけ、大会の種目の時間に入れる
+      const changed = events.filter((ev) => {
+        const t = meet.eventTimes?.[ev];
+        return (t?.callTime ?? "") !== times[ev].callTime || (t?.startTime ?? "") !== times[ev].startTime;
+      });
+      if (changed.length) await saveEventTimes(meet.id, { ...meet.eventTimes, ...Object.fromEntries(changed.map((ev) => [ev, times[ev]])) });
     }
     if (showRecords) {
       // 入れた欄と、前に記録があった種目だけ保存する（空にすると消える）
@@ -118,13 +136,14 @@ function Form({ db, me, today, meet, target }: { db: DbState; me: Member; today:
   }
 
   const num = "h-10 w-12 rounded-[10px] border border-line px-1 text-center text-base";
+  const time = "h-10 w-[110px] rounded-[10px] border border-line bg-white px-1.5 text-center text-base";
 
   return (
     <>
       <Card className="py-3">
         <p className="m-0 text-[17px] font-bold">{meet.name}</p>
         <p className="m-0 text-[13px] text-sub">{rangeLabel(meet.startDate, meet.endDate)}</p>
-        {!self && <p className="mt-1 mb-0 text-sm font-bold">{familyName(target.name)}のエントリー</p>}
+        {!self && <p className="mt-1 mb-0 text-sm font-bold">{familyName(target.name)}の{records ? "記録" : "エントリー"}</p>}
       </Card>
 
       {canEntry && (
@@ -153,13 +172,20 @@ function Form({ db, me, today, meet, target }: { db: DbState; me: Member; today:
         const { call, start } = heatLaneParts(saved?.lanes?.[ev], meet.eventTimes?.[ev]);
         return (
           <Card key={ev} className="flex flex-col gap-3.5">
-            <div className="flex items-baseline justify-between">
-              <p className="m-0 text-lg font-bold">{ev}</p>
-              <Link href={`/meets/times?id=${meet.id}`} className="text-[13px] font-bold text-accent">
-                {call || start ? "時間を直す ›" : "時間を入れる ›"}
-              </Link>
-            </div>
-            {call || start ? (
+            <p className="m-0 text-lg font-bold">{ev}</p>
+            {canEntry ? (
+              <div className="flex flex-col gap-2">
+                <label className="flex items-center gap-3 text-sm">
+                  <span className="w-16">招集開始</span>
+                  <input type="time" value={times[ev].callTime ?? ""} onChange={(e) => setTimes({ ...times, [ev]: { ...times[ev], callTime: e.target.value } })} aria-label={`${ev} の招集開始時間`} className={time} />
+                </label>
+                <label className="flex items-center gap-3 text-sm">
+                  <span className="w-16">競技開始</span>
+                  <input type="time" value={times[ev].startTime ?? ""} onChange={(e) => setTimes({ ...times, [ev]: { ...times[ev], startTime: e.target.value } })} aria-label={`${ev} の競技開始時間`} className={time} />
+                </label>
+                <p className="m-0 text-[11px] text-muted">時間は、この種目に出る全員に入ります</p>
+              </div>
+            ) : records ? null : call || start ? (
               <div className="flex gap-5 text-[13px]">
                 {call && (
                   <span>
@@ -206,16 +232,17 @@ function Form({ db, me, today, meet, target }: { db: DbState; me: Member; today:
               </div>
             )}
 
-            {showRecords && <RecordFields rec={recOf(ev)} set={(p) => setRec(ev, p)} hadRecord={existing.some((r) => r.event === ev)} />}
+            {showRecords && <RecordFields rec={recOf(ev)} set={(p) => setRec(ev, p)} hadRecord={existing.some((r) => r.event === ev)} divider={false} />}
           </Card>
         );
       })}
 
-      {showRecords ? (
-        <p className="m-0 text-center text-[11px] text-[#94A3B8]">予選・決勝などで何本か走ったときは、一番良い記録だけ入れてください</p>
-      ) : (
-        events.length > 0 && <p className="m-0 px-1 text-xs text-muted">記録の欄は、大会の当日から出ます。</p>
+      {showRecords && events.length === 0 && (
+        <Card>
+          <p className="m-0 text-sm text-sub">この大会にエントリーした種目がありません。先にエントリーを入力してください。</p>
+        </Card>
       )}
+      {showRecords && <p className="m-0 text-center text-[11px] text-[#94A3B8]">予選・決勝などで何本か走ったときは、一番良い記録だけ入れてください</p>}
 
       <PrimaryButton onClick={save} disabled={saving || (!events.length && !saved)}>
         {saving ? "保存しています…" : canEntry && !events.length ? (saved ? "エントリーを取り消す" : "種目を選んでください") : "保存する"}

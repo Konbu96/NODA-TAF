@@ -1,7 +1,7 @@
 "use client";
 
 import { chipOff, chipOn, RefMark } from "@/components/ui";
-import { kindOf, liveMark, liveWind, markToDigits, onlyDigits, parseMark, showMark, WIND_EVENTS, windValue } from "@/lib/marks";
+import { kindOf, liveMark, liveWind, markToDigits, onlyDigits, parseMark, showMark, WIND_EVENTS, windDigitsFrom, windValue } from "@/lib/marks";
 import type { RecordInput } from "@/lib/store";
 import type { RecordDoc } from "@/lib/types";
 
@@ -17,7 +17,7 @@ export function recordInputOf(r: RecordDoc): RecordInput {
 }
 
 /** 1 種目分の記録の欄（記録・ショート・風速） */
-export function RecordFields({ rec, set, hadRecord, label }: { rec: RecordInput; set: (p: Partial<RecordInput>) => void; hadRecord: boolean; label?: string }) {
+export function RecordFields({ rec, set, hadRecord, label, divider = true }: { rec: RecordInput; set: (p: Partial<RecordInput>) => void; hadRecord: boolean; label?: string; divider?: boolean }) {
   const ev = rec.event;
   const parsed = parseMark(ev, rec.digits);
   const field = kindOf(ev) === "distance";
@@ -25,7 +25,7 @@ export function RecordFields({ rec, set, hadRecord, label }: { rec: RecordInput;
   const w = windValue(rec.windDigits, rec.minus);
   const isRef = w != null && w > 2.0;
   return (
-    <div className="flex flex-col gap-2.5 border-t border-divider pt-3.5">
+    <div className={`flex flex-col gap-2.5 ${divider ? "border-t border-divider pt-3.5" : ""}`}>
       <label className="flex flex-col gap-1.5 text-[13px] font-bold text-sub">
         記録
         <span className="flex items-center gap-2 text-ink">
@@ -75,7 +75,7 @@ export function RecordFields({ rec, set, hadRecord, label }: { rec: RecordInput;
               placeholder="数字のみ入力"
               aria-label={`${label ?? ev} の風速`}
               value={liveWind(rec.windDigits)}
-              onChange={(e) => set({ windDigits: onlyDigits(e.target.value, 3) })}
+              onChange={(e) => set({ windDigits: windDigitsFrom(rec.windDigits, e.target.value) })}
               className="h-12 w-[120px] rounded-lg border border-line bg-white px-3 text-left text-lg font-bold placeholder:text-sm placeholder:font-normal"
             />
             <span className="text-[15px]">m</span>

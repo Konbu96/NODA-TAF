@@ -19,7 +19,7 @@ function Redirect() {
   useEffect(() => {
     const meet = params.get("meet");
     const member = params.get("member");
-    router.replace(meet ? `/meets/entry?id=${meet}${member ? `&member=${encodeURIComponent(member)}` : ""}` : "/meets");
+    router.replace(meet ? `/meets/entry?id=${meet}${member ? `&member=${encodeURIComponent(member)}` : ""}&mode=records` : "/meets");
   }, [params, router]);
   return null;
 }

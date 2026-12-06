@@ -97,9 +97,21 @@ export function diffLabel(event: string, before: number, after: number): string 
 }
 
 /** 風速の数字（12 → 1.2） */
+/** 風速の入力欄の表示（数字 1 つでも「0.4」のように小数で見せる） */
 export function liveWind(d: string): string {
   if (!d) return "";
-  return d.length <= 1 ? d : `${Number(d.slice(0, -1))}.${d.slice(-1)}`;
+  return d.length <= 1 ? `0.${d}` : `${Number(d.slice(0, -1))}.${d.slice(-1)}`;
+}
+
+/** 風速の欄に打った文字 → 数字だけ（最大 3 けた）。表示の「0.」の 0 は数字に数えない。
+ *  最後の文字を消したときは、最後の数字を 1 つ消す（「0.4」→「0.」で止まらないように） */
+export function windDigitsFrom(prev: string, typed: string): string {
+  const shown = liveWind(prev);
+  if (!typed) return "";
+  if (typed.length < shown.length && shown.startsWith(typed)) return prev.slice(0, -1);
+  let d = typed.replace(/[^0-9]/g, "");
+  if (d.length > 1 && d[0] === "0") d = d.slice(1);
+  return d.slice(0, 3);
 }
 
 export function windValue(d: string, minus: boolean): number | null {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { badges } from "@/lib/derived";
 import { isAthlete } from "@/lib/permissions";
@@ -9,6 +9,7 @@ import type { DbState, Member } from "@/lib/types";
 import { USE_FIREBASE } from "@/lib/firebase";
 import { useApp } from "@/lib/useApp";
 import { moodAskPending } from "@/lib/moodAsk";
+import { markMeetDayShown, meetDayPending, todayMeetId } from "@/lib/meetDay";
 import { BackIcon, HomeCloseIcon, ListIcon, PeopleIcon, PersonIcon, TrophyIcon } from "./icons";
 import { Badge } from "./ui";
 
@@ -16,6 +17,7 @@ import { Badge } from "./ui";
 export function useGate(askMood = true) {
   const { db, me, email, today, ready } = useApp();
   const router = useRouter();
+  const pathname = usePathname();
   const needMood = !!(db && me && isAthlete(me) && (!db.moods[`${today}_${me.email}`] || moodAskPending()));
   let to: string | null = null;
   if (ready) {
@@ -24,9 +26,16 @@ export function useGate(askMood = true) {
     else if (!me) to = USE_FIREBASE ? "/apply" : "/login?noAccount=1";
     else if (me.status !== "approved") to = "/pending";
     else if (askMood && needMood) to = "/mood";
+    // 大会の日：アプリを開いて最初のホームの代わりに、大会の画面を出す
+    else if (pathname === "/" && db && meetDayPending()) {
+      const id = todayMeetId(db, today, me.email);
+      if (id) to = `/meets/detail?id=${id}`;
+    }
   }
   useEffect(() => {
-    if (to) router.replace(to);
+    if (!to) return;
+    if (to.startsWith("/meets/detail")) markMeetDayShown();
+    router.replace(to);
   }, [to, router]);
   const ok = ready && !to && db && me;
   return ok ? { db: db as DbState, me: me as Member, today } : null;
