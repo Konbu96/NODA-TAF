@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { DownIcon, NextIcon, PlusIcon } from "@/components/icons";
+import { BackIcon, DownIcon, NextIcon, PlusIcon } from "@/components/icons";
 import { LineChart } from "@/components/LineChart";
 import { MoodFace, NoMoodFace } from "@/components/MoodFace";
 
@@ -20,7 +20,7 @@ import { isAthlete, writesReflection } from "@/lib/permissions";
 import { addWarmUp, logout, saveWarmUpDetail } from "@/lib/store";
 import { USE_FIREBASE } from "@/lib/firebase";
 import { disablePush, enablePush, pushState, sendTest, type PushState } from "@/lib/push";
-import type { DbState, Member } from "@/lib/types";
+import type { DbState, Member, StabroDistance } from "@/lib/types";
 
 export default function MyPage() {
   return (
@@ -113,22 +113,7 @@ function Body({ db, me, today }: { db: DbState; me: Member; today: string }) {
         </Card>
       )}
 
-      {runner && (
-        <Card className="flex flex-col gap-2">
-          <Label>スタブロのベスト</Label>
-          <div className="grid grid-cols-3 gap-2 text-center">
-            {(["30m", "60m", "80m"] as const).map((d) => (
-              <p key={d} className="m-0 text-[15px]">
-                <span className="text-sub">{d}：</span>
-                <b>{me.stabroBests[d]?.toFixed(2) ?? "―"}</b>
-              </p>
-            ))}
-          </div>
-          <Link href="/stabro/graph" className="text-[13px] text-accent underline">
-            スタブロのグラフを見る
-          </Link>
-        </Card>
-      )}
+      {runner && <StabroCard db={db} me={me} />}
 
       {USE_FIREBASE && <NotifyCard email={me.email} />}
 
@@ -240,6 +225,60 @@ function WarmUpDetails({ db, today }: { db: DbState; today: string }) {
           保存する
         </PrimaryButton>
       </Sheet>
+    </Card>
+  );
+}
+
+const STABRO_DISTS: StabroDistance[] = ["30m", "60m", "80m"];
+
+/** スタブロのベストと、選んだ距離のグラフ（矢印で 30m・60m・80m を行き来する） */
+function StabroCard({ db, me }: { db: DbState; me: Member }) {
+  const [i, setI] = useState(0);
+  const dist = STABRO_DISTS[i];
+  const go = (step: number) => setI((i + step + STABRO_DISTS.length) % STABRO_DISTS.length);
+  const sessions = Object.values(db.stabro)
+    .filter((s) => s.memberId === me.email && s.bests[dist] != null)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const arrow = "flex h-10 w-10 items-center justify-center rounded-full text-accent active:bg-accent-soft";
+  return (
+    <Card className="flex flex-col gap-2.5">
+      <Label>スタブロのベスト</Label>
+      <div role="tablist" className="grid grid-cols-3 gap-1.5 text-center">
+        {STABRO_DISTS.map((d, k) => (
+          <button
+            key={d}
+            role="tab"
+            aria-selected={k === i}
+            onClick={() => setI(k)}
+            className={`rounded-[10px] py-1.5 text-[15px] ${k === i ? "bg-accent-soft text-accent" : ""}`}
+          >
+            <span className={k === i ? "" : "text-sub"}>{d}：</span>
+            <b>{me.stabroBests[d]?.toFixed(2) ?? "―"}</b>
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center justify-between">
+        <button aria-label="前の距離" onClick={() => go(-1)} className={arrow}>
+          <BackIcon />
+        </button>
+        <p className="m-0 text-base font-bold">{dist} のグラフ</p>
+        <button aria-label="次の距離" onClick={() => go(1)} className={arrow}>
+          <NextIcon size={22} />
+        </button>
+      </div>
+      {sessions.length ? (
+        <LineChart
+          points={sessions.map((s) => ({ date: s.date, value: s.bests[dist] as number, label: shortDate(s.date) }))}
+          lowerIsBetter
+          ariaLabel={`${dist} の日ごとのベストのグラフ`}
+          format={(v) => v.toFixed(2)}
+        />
+      ) : (
+        <p className="m-0 py-6 text-center text-sm text-muted">{dist} の記録はまだありません</p>
+      )}
+      <Link href="/stabro/graph" className="text-[13px] text-accent underline">
+        スタブロのグラフを大きく見る
+      </Link>
     </Card>
   );
 }
