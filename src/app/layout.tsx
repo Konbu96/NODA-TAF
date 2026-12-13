@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Noto_Sans_JP } from "next/font/google";
 import "./globals.css";
+import { BootScreen } from "@/components/BootScreen";
 import { AppSetup } from "@/components/AppSetup";
 import { NotifyAsk } from "@/components/NotifyAsk";
 import { EnterToSave } from "@/components/EnterToSave";
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <AppSetup />
         <NotifyAsk />
         <PageTransition />
+        <BootScreen />
       </body>
     </html>
   );

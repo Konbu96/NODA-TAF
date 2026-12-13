@@ -143,7 +143,8 @@ service cloud.firestore {
       allow create: if approved()
         && newData().memberId == myEmail()
         && id == newData().date + '_' + myEmail();
-      allow delete: if approver();
+      // 自分の気分は消せる（開発者メニューの「今日の気分をリセット」）
+      allow delete: if approver() || (approved() && resource.data.memberId == myEmail());
     }
 
     // ---------- 通知の送り先 ----------

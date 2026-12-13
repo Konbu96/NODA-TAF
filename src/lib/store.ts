@@ -515,15 +515,52 @@ export function addTempRecords(email: string, by: string) {
   return done();
 }
 
-/** その人の仮の記録（id が tmp_ で始まるもの）を全部消して、PB を計算し直す */
+/** 部員のスタブロのベストを、今のスタブロの記録から計算し直す */
+function stabroBestsOf(s: DbState, email: string): Partial<Record<StabroDistance, number>> {
+  const sb: Partial<Record<StabroDistance, number>> = {};
+  for (const x of Object.values(s.stabro).filter((x) => x.memberId === email))
+    for (const [d, v] of Object.entries(x.bests)) {
+      const k = d as StabroDistance;
+      if (v != null && (sb[k] == null || v < (sb[k] as number))) sb[k] = v;
+    }
+  return sb;
+}
+
+/** スタブロの仮の記録を 4 回分入れる（30m・60m・80m、入れ直すと前の仮の記録は置きかわる） */
+export function addTempStabro(email: string, by: string) {
+  update((s) => {
+    const m = s.members[email];
+    if (!m) return s;
+    const stabro = { ...s.stabro };
+    // だいたいの目安（少しずつ速くなる）
+    const base: Record<string, number> = { "30m": 4.6, "60m": 7.9, "80m": 10.2 };
+    TEMP_DATES.forEach((date, i) => {
+      const id = `${TEMP_PREFIX}s_${email}_${date}`;
+      const runs: Partial<Record<StabroDistance, number[]>> = {};
+      const bests: Partial<Record<StabroDistance, number>> = {};
+      for (const d of ["30m", "60m", "80m"] as StabroDistance[]) {
+        const v = Math.round((base[d] * (1.04 - i * 0.012) + Math.random() * 0.06) * 100) / 100;
+        runs[d] = [v];
+        bests[d] = v;
+      }
+      stabro[id] = { id, memberId: email, date, runs, bests, enteredBy: by, updatedAt: nowIso() };
+    });
+    const next = { ...s, stabro };
+    return { ...next, members: { ...s.members, [email]: { ...m, stabroBests: stabroBestsOf(next, email) } } };
+  });
+  return done();
+}
+
+/** その人の仮の記録（大会の記録とスタブロ。id が tmp_ で始まるもの）を全部消して、PB とスタブロのベストを計算し直す */
 export function clearTempRecords(email: string) {
   update((s) => {
-    const touched = new Set<string>();
-    const records = Object.fromEntries(Object.entries(s.records).filter(([id, r]) => (id.startsWith(TEMP_PREFIX) && r.memberId === email ? (touched.add(r.memberId), false) : true)));
-    const next = { ...s, records };
-    const members = { ...s.members };
-    for (const email of touched) if (members[email]) members[email] = { ...members[email], personalBests: recomputeAllPBs(next, members[email]) };
-    return { ...next, members };
+    const mine = (id: string, memberId: string) => id.startsWith(TEMP_PREFIX) && memberId === email;
+    const records = Object.fromEntries(Object.entries(s.records).filter(([id, r]) => !mine(id, r.memberId)));
+    const stabro = Object.fromEntries(Object.entries(s.stabro).filter(([id, x]) => !mine(id, x.memberId)));
+    const next = { ...s, records, stabro };
+    const m = s.members[email];
+    if (!m) return next;
+    return { ...next, members: { ...s.members, [email]: { ...m, personalBests: recomputeAllPBs(next, m), stabroBests: stabroBestsOf(next, email) } } };
   });
   return done();
 }
@@ -623,6 +660,18 @@ export function setMood(email: string, mood: MoodKind) {
     const key = `${date}_${email}`;
     if (s.moods[key]) return s; // その日のうちは変えられない
     return { ...s, moods: { ...s.moods, [key]: { memberId: email, date, mood, createdAt: nowIso() } } };
+  });
+  return done();
+}
+
+/** 今日の気分を消す（開発者用：もう一度「今日の気分は？」を出す） */
+export function resetTodayMood(email: string) {
+  const key = `${todayStr()}_${email}`;
+  update((s) => {
+    if (!s.moods[key]) return s;
+    const moods = { ...s.moods };
+    delete moods[key];
+    return { ...s, moods };
   });
   return done();
 }

@@ -27,5 +27,6 @@ export function useShowNotifyTest(): boolean {
 }
 
 /** 開発者のボタンを出す人 */
-const DEV_NAMES = ["岡本一", "開発ボット"];
-export const isDevUser = (m: { isAdmin: boolean; name: string }) => m.isAdmin || DEV_NAMES.includes(m.name.replace(/\s/g, ""));
+// 名前は空白を消して、全角・半角と大文字・小文字をそろえてから比べる（「開発Ｂｏｔ」「開発bot」も同じ）
+const DEV_NAMES = ["岡本一", "開発bot", "開発ボット"];
+export const isDevUser = (m: { isAdmin: boolean; name: string }) => m.isAdmin || DEV_NAMES.includes(m.name.normalize("NFKC").replace(/\s/g, "").toLowerCase());

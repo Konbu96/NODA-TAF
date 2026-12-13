@@ -11,7 +11,7 @@ import { useApp } from "@/lib/useApp";
 import { moodAskPending } from "@/lib/moodAsk";
 import { markMeetDayShown, meetDayPending, todayMeetId } from "@/lib/meetDay";
 import { isDevUser, setShowNotifyTest, useShowNotifyTest } from "@/lib/devFlags";
-import { addTempRecords, clearTempRecords, TEMP_PREFIX } from "@/lib/store";
+import { addTempRecords, addTempStabro, clearTempRecords, resetTodayMood, TEMP_PREFIX } from "@/lib/store";
 import { BackIcon, HomeCloseIcon, ListIcon, MenuIcon, PeopleIcon, PersonIcon, TrophyIcon } from "./icons";
 import { Badge } from "./ui";
 
@@ -141,7 +141,9 @@ function DevMenu({ db, me }: { db: DbState; me: Member }) {
   const [open, setOpen] = useState(false);
   const notifyTest = useShowNotifyTest();
   const [busy, setBusy] = useState(false);
-  const temps = Object.values(db.records).filter((r) => r.id.startsWith(TEMP_PREFIX) && r.memberId === me.email).length;
+  const router = useRouter();
+  const mine = (x: { id: string; memberId: string }) => x.id.startsWith(TEMP_PREFIX) && x.memberId === me.email;
+  const temps = Object.values(db.records).filter(mine).length + Object.values(db.stabro).filter(mine).length;
   const item = "flex h-11 w-full items-center px-4 text-left text-sm text-white disabled:opacity-50";
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -162,10 +164,25 @@ function DevMenu({ db, me }: { db: DbState; me: Member }) {
               通知を送るボタン：{notifyTest ? "オン" : "オフ"}
             </button>
             <button className={item} disabled={busy} onClick={() => run(() => addTempRecords(me.email, me.email))}>
-              仮記録を入れる
+              仮記録を入れる（記録の推移）
+            </button>
+            <button className={item} disabled={busy} onClick={() => run(() => addTempStabro(me.email, me.email))}>
+              仮記録を入れる（スタブロ）
             </button>
             <button className={item} disabled={busy || temps === 0} onClick={() => run(() => clearTempRecords(me.email))}>
               仮記録を消す（{temps}件）
+            </button>
+            <button
+              className={item}
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  await resetTodayMood(me.email);
+                  router.replace("/mood");
+                })
+              }
+            >
+              今日の気分をリセット
             </button>
           </div>
         </>
