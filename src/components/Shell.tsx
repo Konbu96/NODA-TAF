@@ -12,7 +12,7 @@ import { moodAskPending } from "@/lib/moodAsk";
 import { markMeetDayShown, meetDayPending, todayMeetId } from "@/lib/meetDay";
 import { isDevUser, setShowNotifyTest, useShowNotifyTest } from "@/lib/devFlags";
 import { addTempRecords, clearTempRecords, TEMP_PREFIX } from "@/lib/store";
-import { BackIcon, HomeCloseIcon, ListIcon, PeopleIcon, PersonIcon, TrophyIcon } from "./icons";
+import { BackIcon, HomeCloseIcon, ListIcon, MenuIcon, PeopleIcon, PersonIcon, TrophyIcon } from "./icons";
 import { Badge } from "./ui";
 
 /** ログインと承認を確かめ、必要なら別の画面へ送る */
@@ -88,7 +88,7 @@ export function MainShell({ title, tab, children }: { title: string; tab: Tab; c
       <header className="sticky top-0 z-30 grid h-14 shrink-0 grid-cols-[96px_1fr_96px] items-center bg-accent pr-2 pl-3.5 text-white">
         <SchoolName />
         <h1 className="m-0 text-center text-lg font-bold tracking-[0.04em]">{title}</h1>
-        <div />
+        <div className="flex justify-end">{isDevUser(me) && <DevMenu db={db} me={me} />}</div>
       </header>
 
       <main className="flex grow flex-col gap-2.5 px-4 pt-3 pb-24">{children({ db, me, today })}</main>
@@ -99,7 +99,6 @@ export function MainShell({ title, tab, children }: { title: string; tab: Tab; c
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto max-w-[480px]">
         {navOpen && (
           <nav aria-label="画面の切り替え" className="pointer-events-auto absolute right-5 bottom-24 flex flex-col items-end gap-2.5">
-            {isDevUser(me) && <DevButtons db={db} me={me} closing={navClosing} />}
             {navItems.map((n, i) => {
               // 下のボタンから順に、少しずつ遅らせて下から出てくる
               // 閉じるときは逆に、上のボタンから順に戻る
@@ -137,31 +136,41 @@ export function MainShell({ title, tab, children }: { title: string; tab: Tab; c
   );
 }
 
-/** 開発者だけのボタン（目立たないように、帯と同じような色） */
-function DevButtons({ db, me, closing }: { db: DbState; me: Member; closing: boolean }) {
+/** 開発者だけのメニュー（ヘッダーの右上。目立たないように、ヘッダーとほぼ同じ色） */
+function DevMenu({ db, me }: { db: DbState; me: Member }) {
+  const [open, setOpen] = useState(false);
   const notifyTest = useShowNotifyTest();
   const [busy, setBusy] = useState(false);
   const temps = Object.values(db.records).filter((r) => r.id.startsWith(TEMP_PREFIX) && r.memberId === me.email).length;
-  const cls = `${closing ? "nav-back" : "nav-pop"} flex h-9 items-center rounded-3xl bg-[#233d9b] px-3.5 text-[13px] text-white/80 disabled:opacity-50`;
+  const item = "flex h-11 w-full items-center px-4 text-left text-sm text-white disabled:opacity-50";
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     await fn();
     setBusy(false);
+    setOpen(false);
   };
   return (
-    <div className="flex flex-col items-end gap-2">
-      <button className={cls} onClick={() => setShowNotifyTest(!notifyTest)}>
-        通知を送るボタン：{notifyTest ? "オン" : "オフ"}
+    <>
+      <button aria-label="開発者メニュー" onClick={() => setOpen(!open)} className="flex h-11 w-11 items-center justify-center text-[#233d9b]">
+        <MenuIcon />
       </button>
-      <button className={cls} disabled={busy} onClick={() => run(() => addTempRecords(me.email, me.email))}>
-        仮記録を入れる
-      </button>
-      {temps > 0 && (
-        <button className={cls} disabled={busy} onClick={() => run(() => clearTempRecords(me.email))}>
-          仮記録を消す（{temps}件）
-        </button>
+      {open && (
+        <>
+          <button aria-label="閉じる" onClick={() => setOpen(false)} className="fixed inset-0 z-40 cursor-default" />
+          <div className="absolute top-12 right-2 z-50 w-56 overflow-hidden rounded-xl bg-[#233d9b] py-1 shadow-[0_6px_18px_rgba(15,23,42,0.3)]">
+            <button className={item} onClick={() => setShowNotifyTest(!notifyTest)}>
+              通知を送るボタン：{notifyTest ? "オン" : "オフ"}
+            </button>
+            <button className={item} disabled={busy} onClick={() => run(() => addTempRecords(me.email, me.email))}>
+              仮記録を入れる
+            </button>
+            <button className={item} disabled={busy || temps === 0} onClick={() => run(() => clearTempRecords(me.email))}>
+              仮記録を消す（{temps}件）
+            </button>
+          </div>
+        </>
       )}
-    </div>
+    </>
   );
 }
 
