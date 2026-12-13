@@ -12,6 +12,7 @@ import { WarmUpText } from "@/components/WarmUpText";
 import { Card, Chip, Confirm, Label, PrimaryButton, RefMark, Sheet, EditButton, RoleTag } from "@/components/ui";
 import { monthLabel, shortDate } from "@/lib/dates";
 import { reflectionStatus } from "@/lib/derived";
+import { useShowNotifyTest } from "@/lib/devFlags";
 import { legalBestIfRef, pbEvents } from "@/lib/pb";
 import { gradeOf, ROLE_LABEL } from "@/lib/grade";
 import { formatValue, lowerIsBetter, showMark } from "@/lib/marks";
@@ -248,6 +249,7 @@ function NotifyCard({ email }: { email: string }) {
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
   const [test, setTest] = useState("");
+  const showTest = useShowNotifyTest();
   useEffect(() => {
     pushState().then(setState);
   }, []);
@@ -286,7 +288,7 @@ function NotifyCard({ email }: { email: string }) {
         )}
       </div>
       <p className="m-0 text-[13px] leading-relaxed text-sub">{note[state]}</p>
-      {state === "on" && (
+      {state === "on" && showTest && (
         <>
           <div className="flex gap-5">
             {[false, true].map((delay) => (

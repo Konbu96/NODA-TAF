@@ -10,6 +10,8 @@ import { USE_FIREBASE } from "@/lib/firebase";
 import { useApp } from "@/lib/useApp";
 import { moodAskPending } from "@/lib/moodAsk";
 import { markMeetDayShown, meetDayPending, todayMeetId } from "@/lib/meetDay";
+import { isDevUser, setShowNotifyTest, useShowNotifyTest } from "@/lib/devFlags";
+import { addTempRecords, clearTempRecords, TEMP_PREFIX } from "@/lib/store";
 import { BackIcon, HomeCloseIcon, ListIcon, PeopleIcon, PersonIcon, TrophyIcon } from "./icons";
 import { Badge } from "./ui";
 
@@ -97,6 +99,7 @@ export function MainShell({ title, tab, children }: { title: string; tab: Tab; c
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 mx-auto max-w-[480px]">
         {navOpen && (
           <nav aria-label="画面の切り替え" className="pointer-events-auto absolute right-5 bottom-24 flex flex-col items-end gap-2.5">
+            {isDevUser(me) && <DevButtons db={db} me={me} closing={navClosing} />}
             {navItems.map((n, i) => {
               // 下のボタンから順に、少しずつ遅らせて下から出てくる
               // 閉じるときは逆に、上のボタンから順に戻る
@@ -130,6 +133,34 @@ export function MainShell({ title, tab, children }: { title: string; tab: Tab; c
           {!navOpen && anyBadge && <span className="absolute top-0.5 right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white bg-warn" />}
         </button>
       </div>
+    </div>
+  );
+}
+
+/** 開発者だけのボタン（目立たないように、帯と同じような色） */
+function DevButtons({ db, me, closing }: { db: DbState; me: Member; closing: boolean }) {
+  const notifyTest = useShowNotifyTest();
+  const [busy, setBusy] = useState(false);
+  const temps = Object.keys(db.records).filter((id) => id.startsWith(TEMP_PREFIX)).length;
+  const cls = `${closing ? "nav-back" : "nav-pop"} flex h-9 items-center rounded-3xl bg-[#233d9b] px-3.5 text-[13px] text-white/80 disabled:opacity-50`;
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    await fn();
+    setBusy(false);
+  };
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <button className={cls} onClick={() => setShowNotifyTest(!notifyTest)}>
+        通知を送るボタン：{notifyTest ? "オン" : "オフ"}
+      </button>
+      <button className={cls} disabled={busy} onClick={() => run(() => addTempRecords(me.email, me.email))}>
+        仮記録を入れる
+      </button>
+      {temps > 0 && (
+        <button className={cls} disabled={busy} onClick={() => run(clearTempRecords)}>
+          仮記録を消す（{temps}件）
+        </button>
+      )}
     </div>
   );
 }

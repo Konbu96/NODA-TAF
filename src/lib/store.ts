@@ -3,9 +3,9 @@
 import { useSyncExternalStore } from "react";
 import { nowIso, todayStr } from "./dates";
 import { graduationYearFor, type Grade } from "./grade";
-import { isBetter, parseMark, renameEvent, WIND_EVENTS, windValue } from "./marks";
+import { isBetter, kindOf, parseMark, renameEvent, WIND_EVENTS, windValue } from "./marks";
 import { authSignOut, emailSignIn, emailSignUp, emptyDb, startSync, USE_FIREBASE, writeDiff } from "./firebase";
-import { bestFor, recomputeAllPBs } from "./pb";
+import { bestFor, pbEvents, recomputeAllPBs } from "./pb";
 import { createSeed } from "./seed";
 import { WARM_UP_DETAILS } from "./warmUpSeed";
 import type {
@@ -463,6 +463,67 @@ export function deleteRecord(id: string) {
     const m = s.members[r.memberId];
     if (!m) return next;
     return { ...next, members: { ...s.members, [m.email]: { ...m, personalBests: recomputeAllPBs(next, m) } } };
+  });
+  return done();
+}
+
+// ---------- 仮の記録（開発者用・あとで消す） ----------
+// 「PB と記録の推移」の見た目を確かめるための仮の記録。id を "tmp_" で始めて、あとでまとめて消せるようにする。
+// PB より少し悪い記録にするので、PB は変わらない
+
+export const TEMP_PREFIX = "tmp_";
+const TEMP_DATES = ["2026-08-08", "2026-09-12", "2026-10-17", "2026-11-14"];
+/** PB に対する倍率（タイムは大きいほど遅い） */
+const TEMP_TIME_RATE = [1.07, 1.05, 1.055, 1.02];
+const TEMP_FAR_RATE = [0.9, 0.93, 0.92, 0.97];
+/** PB がまだないときの目安 */
+const TEMP_DEFAULT: Record<string, number> = { "400m": 55.5, "400mH": 61.2 };
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+function digitsOf(event: string, v: number): string {
+  const k = kindOf(event);
+  if (k === "points") return String(Math.round(v));
+  if (k === "distance") return String(Math.round(v * 100));
+  const cs = Math.round(v * 100);
+  return `${Math.floor(cs / 6000)}${pad2(Math.floor((cs % 6000) / 100))}${pad2(cs % 100)}`;
+}
+
+/** 仮の記録を、その人の種目ごとに 4 つずつ入れる（入れ直すと前の仮の記録は置きかわる） */
+export function addTempRecords(email: string, by: string) {
+  update((s) => {
+    const m = s.members[email];
+    if (!m) return s;
+    const records = { ...s.records };
+    const events = pbEvents(m).length ? pbEvents(m) : Object.keys(TEMP_DEFAULT);
+    for (const event of events) {
+      const base = bestFor(s, m, event)?.value ?? TEMP_DEFAULT[event];
+      if (!base) continue;
+      const rates = kindOf(event) === "time" ? TEMP_TIME_RATE : TEMP_FAR_RATE;
+      TEMP_DATES.forEach((date, i) => {
+        const parsed = parseMark(event, digitsOf(event, base * rates[i]));
+        if (!parsed) return;
+        const id = `${TEMP_PREFIX}r_${email}_${event}_${i}`;
+        records[id] = {
+          id, memberId: email, date, meetId: "tmp", meetName: "仮の記録", event,
+          mark: parsed.mark, value: parsed.value, wind: null, isWindAssisted: false, isPB: false, updatedBy: by, updatedAt: nowIso(),
+        };
+      });
+    }
+    const next = { ...s, records };
+    return { ...next, members: { ...s.members, [email]: { ...m, personalBests: recomputeAllPBs(next, m) } } };
+  });
+  return done();
+}
+
+/** 仮の記録（id が tmp_ で始まるもの）を全部消して、PB を計算し直す */
+export function clearTempRecords() {
+  update((s) => {
+    const touched = new Set<string>();
+    const records = Object.fromEntries(Object.entries(s.records).filter(([id, r]) => (id.startsWith(TEMP_PREFIX) ? (touched.add(r.memberId), false) : true)));
+    const next = { ...s, records };
+    const members = { ...s.members };
+    for (const email of touched) if (members[email]) members[email] = { ...members[email], personalBests: recomputeAllPBs(next, members[email]) };
+    return { ...next, members };
   });
   return done();
 }
