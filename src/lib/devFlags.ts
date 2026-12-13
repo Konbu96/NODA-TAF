@@ -27,4 +27,5 @@ export function useShowNotifyTest(): boolean {
 }
 
 /** 開発者のボタンを出す人 */
-export const isDevUser = (m: { isAdmin: boolean; name: string }) => m.isAdmin || m.name.replace(/\s/g, "") === "岡本一";
+const DEV_NAMES = ["岡本一", "開発ボット"];
+export const isDevUser = (m: { isAdmin: boolean; name: string }) => m.isAdmin || DEV_NAMES.includes(m.name.replace(/\s/g, ""));

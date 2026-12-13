@@ -141,7 +141,7 @@ export function MainShell({ title, tab, children }: { title: string; tab: Tab; c
 function DevButtons({ db, me, closing }: { db: DbState; me: Member; closing: boolean }) {
   const notifyTest = useShowNotifyTest();
   const [busy, setBusy] = useState(false);
-  const temps = Object.keys(db.records).filter((id) => id.startsWith(TEMP_PREFIX)).length;
+  const temps = Object.values(db.records).filter((r) => r.id.startsWith(TEMP_PREFIX) && r.memberId === me.email).length;
   const cls = `${closing ? "nav-back" : "nav-pop"} flex h-9 items-center rounded-3xl bg-[#233d9b] px-3.5 text-[13px] text-white/80 disabled:opacity-50`;
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
@@ -157,7 +157,7 @@ function DevButtons({ db, me, closing }: { db: DbState; me: Member; closing: boo
         仮記録を入れる
       </button>
       {temps > 0 && (
-        <button className={cls} disabled={busy} onClick={() => run(clearTempRecords)}>
+        <button className={cls} disabled={busy} onClick={() => run(() => clearTempRecords(me.email))}>
           仮記録を消す（{temps}件）
         </button>
       )}

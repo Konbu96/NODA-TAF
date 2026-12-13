@@ -515,11 +515,11 @@ export function addTempRecords(email: string, by: string) {
   return done();
 }
 
-/** 仮の記録（id が tmp_ で始まるもの）を全部消して、PB を計算し直す */
-export function clearTempRecords() {
+/** その人の仮の記録（id が tmp_ で始まるもの）を全部消して、PB を計算し直す */
+export function clearTempRecords(email: string) {
   update((s) => {
     const touched = new Set<string>();
-    const records = Object.fromEntries(Object.entries(s.records).filter(([id, r]) => (id.startsWith(TEMP_PREFIX) ? (touched.add(r.memberId), false) : true)));
+    const records = Object.fromEntries(Object.entries(s.records).filter(([id, r]) => (id.startsWith(TEMP_PREFIX) && r.memberId === email ? (touched.add(r.memberId), false) : true)));
     const next = { ...s, records };
     const members = { ...s.members };
     for (const email of touched) if (members[email]) members[email] = { ...members[email], personalBests: recomputeAllPBs(next, members[email]) };
